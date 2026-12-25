@@ -1,0 +1,1 @@
+"""Desktop now-playing sources."""

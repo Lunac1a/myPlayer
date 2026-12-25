@@ -1,0 +1,8 @@
+.idea/
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.spec
+*.exe

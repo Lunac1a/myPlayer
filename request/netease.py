@@ -6,7 +6,7 @@ def parse_now_playing(text):
     解析输出，返回 title 和 artist
     输入示例: "孤勇者 - 陈奕迅"
     """
-    match = re.match(r"(.+)\s*-\s*(.+)", text)
+    match = re.match(r"(.+?)\s+-\s+(.+)", text)
     if match:
         title = match.group(1).strip()
         artist = match.group(2).strip()
@@ -35,6 +35,12 @@ def netease_music_search_id(title, artist=None):
     try:
         resp = requests.get(url, params=params, headers=headers, timeout=10)
         resp.raise_for_status()
+        try:
+            songs = resp.json().get("result", {}).get("songs", [])
+            if songs:
+                return str(songs[0]["id"])
+        except ValueError:
+            pass
         text = resp.text
         # 正则提取 song id
         match = re.search(r"search_tab_song::(\d+)::", text)
@@ -69,7 +75,6 @@ def netease_music_detail(song_id):
             return None
     except Exception as e:
         print("获取歌曲详情失败:", e)
-        print("返回内容前200字符:", resp.text[:200])
         return None
 
 def get_track_info(now_playing_text):

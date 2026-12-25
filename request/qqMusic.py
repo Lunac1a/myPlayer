@@ -7,7 +7,7 @@ def parse_now_playing(text):
     解析输出，返回 title 和 artist
     输入格式示例: "Lay By Me - Ruben"
     """
-    match = re.match(r"(.+)\s*-\s*(.+)", text)
+    match = re.match(r"(.+?)\s+-\s+(.+)", text)
     if match:
         title = match.group(1).strip()
         artist = match.group(2).strip()
@@ -19,7 +19,7 @@ def qq_music_search(title, artist=None):
     使用 QQ 音乐搜索接口，返回 JSON 的歌曲信息
     """
     keyword = f"{title} {artist}"
-    url = f"http://c.y.qq.com/soso/fcgi-bin/client_search_cp?w={keyword}&p=1&n=5&cr=1"
+    url = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp"
     headers = {
         "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
         "Accept": "*/*",
@@ -28,7 +28,9 @@ def qq_music_search(title, artist=None):
     }
 
     try:
-        resp = requests.get(url, headers=headers, timeout=10)
+        resp = requests.get(url, params={"w": keyword, "p": 1, "n": 5, "cr": 1},
+                            headers=headers, timeout=5)
+        resp.raise_for_status()
         resp_text = resp.text.strip()
     except requests.RequestException as e:
         print("请求失败:", e)
@@ -59,8 +61,7 @@ def qq_music_search(title, artist=None):
         if song_title == title_clean and any(artist_clean in s for s in singers):
             return song
 
-    # 如果没有完全匹配，则返回第一首
-    return songs[0]
+    return None
 
 def get_track_info(now_playing_text):
     title, artist = parse_now_playing(now_playing_text)
