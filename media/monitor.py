@@ -6,33 +6,7 @@ import threading
 
 from PyQt6.QtCore import QObject, pyqtSignal
 
-from .model import MAX_ART, NETEASE, QQ, choose
-
-
-def online_art(track):
-    import requests
-    if track.source == QQ:
-        from request.qqMusic import get_track_info
-    else:
-        from request.netease import get_track_info
-    result = get_track_info(f"{track.title} - {track.artist}")
-    if not result or not result.get("cover"):
-        return
-    if result["title"].strip().casefold() != track.title.strip().casefold():
-        return
-    if track.artist.casefold() not in result["author"].casefold():
-        return
-    url = result["cover"].replace("http://", "https://", 1)
-    if not url.startswith("https://"):
-        return
-    with requests.get(url, stream=True, timeout=4) as resp:
-        resp.raise_for_status()
-        data = bytearray()
-        for chunk in resp.iter_content(65536):
-            data.extend(chunk)
-            if len(data) > MAX_ART:
-                return
-        return bytes(data)
+from .model import NETEASE, QQ, choose
 
 
 class Monitor(QObject):
@@ -70,7 +44,8 @@ class Monitor(QObject):
     async def load_art(self, source, track):
         try:
             data = await source.cover(track)
-            if not data and track.artist and track.source in (QQ, NETEASE):
+            if not data and track.artist.strip() and track.source in (QQ, NETEASE):
+                from .artwork import online_art
                 data = await asyncio.to_thread(online_art, track)
             if data:
                 self.artwork.emit(track.key, data)

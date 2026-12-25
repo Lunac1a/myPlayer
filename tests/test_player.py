@@ -1,4 +1,5 @@
 import asyncio
+import json
 import sys
 import tempfile
 import unittest
@@ -6,13 +7,14 @@ from dataclasses import replace
 from datetime import timedelta, datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 from PyQt6.QtCore import QRectF, QSettings, Qt
 from PyQt6.QtGui import QColor, QImage, QPainter
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
+from media.artwork import online_art
 from media.model import APPLE, NETEASE, QQ, Track, choose, source_name, window_track
 from media.monitor import Monitor
 from UI.playerUI import MusicPlayerUI, DEFAULT_ART
@@ -53,7 +55,63 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(timecode(3662), "1:01:02")
 
 
+class ArtworkTests(unittest.TestCase):
+    @staticmethod
+    def image():
+        response = MagicMock()
+        response.__enter__.return_value.iter_content.return_value = [b"ab", b"cd"]
+        return response
+
+    @patch("media.artwork.requests.get")
+    def test_qq_matches_full_title_and_artist(self, get):
+        track = Track(QQ, "A - B", "C")
+        song = {"songname": track.title, "singer": [{"name": "C"}], "albummid": "ok"}
+        songs = [dict(song, singer=[{"name": "D"}], albummid="wrong"),
+                 dict(song, songname="A", albummid="other"), dict(song, albummid=""), song]
+        text = json.dumps({"data": {"song": {"list": songs}}})
+        for body in (text, f"callback({text})"):
+            get.side_effect = [Mock(text=body), self.image()]
+            self.assertEqual(online_art(track), b"abcd")
+            self.assertEqual(get.call_args_list[-2].kwargs["params"]["w"], "A - B C")
+            self.assertTrue(get.call_args.args[0].endswith("M000ok_1.jpg"))
+
+    @patch("media.artwork.requests.get")
+    def test_netease_search_and_legacy_response(self, get):
+        search = Mock()
+        search.json.return_value = {"result": {"songs": [{"id": 42}]}}
+        legacy = Mock(text="search_tab_song::42::")
+        legacy.json.side_effect = ValueError
+        detail = Mock()
+        song = {"name": "A - B", "artists": [{"name": "C"}], "album": {"picUrl": "http://example.org/a"}}
+        detail.json.return_value = {"songs": [song]}
+        for result in (search, legacy):
+            get.side_effect = [result, detail, self.image()]
+            self.assertEqual(online_art(Track(NETEASE, "A - B", "C")), b"abcd")
+            self.assertEqual(get.call_args_list[-2].kwargs["params"], {"ids": "[42]"})
+            self.assertEqual(get.call_args.args[0], "https://example.org/a?param=500y500")
+        get.side_effect = [search, detail]
+        self.assertIsNone(online_art(Track(NETEASE, "A - B", "D")))
+        get.side_effect = [search, detail, self.image()]
+        with patch("media.artwork.MAX_ART", 3):
+            self.assertIsNone(online_art(Track(NETEASE, "A - B", "C")))
+
+
 class MonitorTests(unittest.IsolatedAsyncioTestCase):
+    @patch("media.artwork.online_art", return_value=b"fallback")
+    async def test_only_lookup_missing_qq_and_netease_art(self, lookup):
+        worker = Monitor()
+        source = SimpleNamespace(cover=AsyncMock(return_value=None))
+        for track in (SONG, VIDEO, Track(QQ, "A", " ")):
+            self.assertFalse(await worker.load_art(source, track))
+        source.cover.return_value = b"native"
+        self.assertTrue(await worker.load_art(source, replace(SONG, source=QQ)))
+        lookup.assert_not_called()
+        source.cover.return_value = None
+        for name in (QQ, NETEASE):
+            track = replace(SONG, source=name)
+            self.assertTrue(await worker.load_art(source, track))
+            lookup.assert_called_with(track)
+
     @unittest.skipUnless(sys.platform == "win32", "Windows session adapter")
     async def test_apple_joins_switches_then_leaves(self):
         from media.windows import WindowsSource, Status
